@@ -19,6 +19,10 @@ const (
 	ModeMirrorDelete Mode = "mirror-delete"
 )
 
+// statusWaitingSelection is the Real-Debrid status of a torrent that has been
+// added but has no files selected yet.
+const statusWaitingSelection = "waiting_files_selection"
+
 type RunnerConfig struct {
 	SrcToken string
 	DstToken string
@@ -38,6 +42,7 @@ type Stats struct {
 	NeedDelete int `json:"need_delete"`
 
 	Added         int `json:"added"`
+	Resumed       int `json:"resumed"`
 	Deleted       int `json:"deleted"`
 	AddErrors     int `json:"add_errors"`
 	DeleteErrors  int `json:"delete_errors"`
@@ -116,6 +121,16 @@ func (r *Runner) RunOnce(ctx context.Context) (Stats, error) {
 	sort.Strings(needAdd)
 	stats.NeedAdd = len(needAdd)
 
+	// Torrents added by an earlier run whose file selection never completed.
+	// Their hash is already on the destination, so needAdd skips them.
+	needSelect := make([]rdapi.Torrent, 0)
+	for _, t := range dstByHash {
+		if _, ok := srcByHash[normalizeHash(t.Hash)]; ok && t.Status == statusWaitingSelection {
+			needSelect = append(needSelect, t)
+		}
+	}
+	sort.Slice(needSelect, func(i, j int) bool { return needSelect[i].ID < needSelect[j].ID })
+
 	needDelete := make([]string, 0)
 	if r.cfg.Mode == ModeMirrorDelete {
 		for h, dstT := range dstByHash {
@@ -131,6 +146,21 @@ func (r *Runner) RunOnce(ctx context.Context) (Stats, error) {
 		sort.Strings(needDelete)
 	}
 	stats.NeedDelete = len(needDelete)
+
+	for _, t := range needSelect {
+		if r.cfg.DryRun {
+			log.Printf("[DRY_RUN] resume file selection id=%s hash=%s name=%q", t.ID, t.Hash, t.Filename)
+			continue
+		}
+		// One attempt only: a failure is picked up again on the next run.
+		if err := r.api.SelectFilesAll(ctx, r.cfg.DstToken, t.ID); err != nil {
+			stats.AddErrors++
+			log.Printf("resume select files failed id=%s hash=%s name=%q err=%v", t.ID, t.Hash, t.Filename, err)
+			continue
+		}
+		stats.Resumed++
+		log.Printf("resumed file selection id=%s hash=%s name=%q", t.ID, t.Hash, t.Filename)
+	}
 
 	for _, h := range needAdd {
 		srcT := srcByHash[h]

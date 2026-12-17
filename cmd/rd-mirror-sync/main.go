@@ -85,9 +85,9 @@ func main() {
 				}
 				elapsed := stats.FinishedAt.Sub(stats.StartedAt).Round(time.Millisecond)
 				log.Printf(
-					"[%s] sync done src=%d dst=%d need_add=%d need_delete=%d added=%d deleted=%d add_errors=%d delete_errors=%d elapsed=%s",
+					"[%s] sync done src=%d dst=%d need_add=%d need_delete=%d added=%d resumed=%d deleted=%d add_errors=%d delete_errors=%d elapsed=%s",
 					dst.Name, stats.SourceCount, stats.DestCount,
-					stats.NeedAdd, stats.NeedDelete, stats.Added, stats.Deleted,
+					stats.NeedAdd, stats.NeedDelete, stats.Added, stats.Resumed, stats.Deleted,
 					stats.AddErrors, stats.DeleteErrors, elapsed,
 				)
 			}
